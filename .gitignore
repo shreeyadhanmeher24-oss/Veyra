@@ -1,0 +1,50 @@
+# Dependencies
+node_modules/
+.pnp
+.pnp.*
+
+# Build and generated output
+dist/
+build/
+coverage/
+**/.vite/
+**/.cache/
+**/.tmp/
+*.tsbuildinfo
+apps/api/src/generated/prisma/
+
+# Environment and secrets
+.env
+.env.*
+!.env.example
+
+# Local credentials and certificates
+*.pem
+*.key
+*.p12
+*.pfx
+*.jks
+*.keystore
+
+# Logs
+logs/
+*.log
+npm-debug.log*
+yarn-debug.log*
+pnpm-debug.log*
+
+# Tool and editor state
+.vite/
+.cache/
+.tmp/
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/*
+!.vscode/extensions.json
+!.vscode/settings.json
+
+# Runtime data
+*.pid
+*.seed
+*.pid.lock

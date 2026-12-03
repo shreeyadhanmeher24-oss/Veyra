@@ -1,0 +1,290 @@
+generator client {
+  provider        = "prisma-client"
+  output          = "../src/generated/prisma"
+  previewFeatures = ["partialIndexes"]
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+enum WorkspaceRole {
+  OWNER
+  ADMIN
+  MEMBER
+}
+
+enum MonitorStatus {
+  ACTIVE
+  PAUSED
+}
+
+enum CheckStatus {
+  SUCCEEDED
+  FAILED
+  TIMED_OUT
+}
+
+enum IncidentSeverity {
+  LOW
+  MEDIUM
+  HIGH
+  CRITICAL
+}
+
+enum IncidentStatus {
+  OPEN
+  ACKNOWLEDGED
+  RESOLVED
+}
+
+enum IncidentEventType {
+  OPENED
+  CHECK_FAILED
+  ACKNOWLEDGED
+  RESOLVED
+  COMMENT
+  NOTIFICATION_QUEUED
+}
+
+enum NotificationEventType {
+  INCIDENT_OPENED
+  INCIDENT_ACKNOWLEDGED
+  INCIDENT_RESOLVED
+}
+
+enum AlertChannelType {
+  EMAIL
+  WEBHOOK
+}
+
+enum NotificationStatus {
+  QUEUED
+  SENT
+  FAILED
+}
+
+enum AIAnalysisStatus {
+  QUEUED
+  PROCESSING
+  SUCCEEDED
+  FAILED
+}
+
+model User {
+  id              String            @id @default(uuid()) @db.Uuid
+  /// Stored in lowercase; the API normalizes before persistence and the initial SQL migration adds a matching CHECK constraint.
+  email           String            @unique @db.VarChar(320)
+  name            String?           @db.VarChar(160)
+  passwordHash    String?           @map("password_hash") @db.VarChar(255)
+  emailVerifiedAt DateTime?         @map("email_verified_at") @db.Timestamptz(3)
+  createdAt       DateTime          @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt       DateTime          @updatedAt @map("updated_at") @db.Timestamptz(3)
+  memberships     WorkspaceMember[]
+  sessions        Session[]
+
+  @@map("users")
+}
+
+model Workspace {
+  id             String            @id @default(uuid()) @db.Uuid
+  name           String            @db.VarChar(120)
+  slug           String            @unique @db.VarChar(80)
+  createdAt      DateTime          @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt      DateTime          @updatedAt @map("updated_at") @db.Timestamptz(3)
+  members        WorkspaceMember[]
+  monitors       Monitor[]
+  checks         MonitorCheck[]
+  incidents      Incident[]
+  incidentEvents IncidentEvent[]
+  alertChannels  AlertChannel[]
+  notifications  Notification[]
+  aiAnalyses     AIIncidentAnalysis[]
+
+  @@map("workspaces")
+}
+
+model WorkspaceMember {
+  id          String        @id @default(uuid()) @db.Uuid
+  workspaceId String        @map("workspace_id") @db.Uuid
+  userId      String        @map("user_id") @db.Uuid
+  role        WorkspaceRole @default(MEMBER)
+  joinedAt    DateTime      @default(now()) @map("joined_at") @db.Timestamptz(3)
+  createdAt   DateTime      @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt   DateTime      @updatedAt @map("updated_at") @db.Timestamptz(3)
+  workspace   Workspace     @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  user        User          @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([workspaceId, userId])
+  @@index([userId, role])
+  @@index([workspaceId, role])
+  @@map("workspace_members")
+}
+
+model Monitor {
+  id                    String         @id @default(uuid()) @db.Uuid
+  workspaceId           String         @map("workspace_id") @db.Uuid
+  name                  String         @db.VarChar(120)
+  targetUrl             String         @map("target_url") @db.VarChar(2048)
+  status                MonitorStatus  @default(ACTIVE)
+  checkIntervalSeconds  Int            @default(60) @map("check_interval_seconds")
+  timeoutSeconds        Int            @default(10) @map("timeout_seconds")
+  failureThreshold      Int            @default(3) @map("failure_threshold")
+  recoveryThreshold     Int            @default(2) @map("recovery_threshold")
+  createdAt             DateTime       @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt             DateTime       @updatedAt @map("updated_at") @db.Timestamptz(3)
+  workspace             Workspace      @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  checks                MonitorCheck[]
+  incidents             Incident[]
+
+  @@unique([id, workspaceId])
+  @@unique([workspaceId, name])
+  @@index([workspaceId, status])
+  @@index([workspaceId, createdAt])
+  @@map("monitors")
+}
+
+model MonitorCheck {
+  id                 String      @id @default(uuid()) @db.Uuid
+  executionId        String      @unique @map("execution_id") @db.VarChar(64)
+  workspaceId        String      @map("workspace_id") @db.Uuid
+  monitorId          String      @map("monitor_id") @db.Uuid
+  status             CheckStatus
+  checkedAt          DateTime    @default(now()) @map("checked_at") @db.Timestamptz(3)
+  completedAt        DateTime?   @map("completed_at") @db.Timestamptz(3)
+  latencyMs          Int?        @map("latency_ms")
+  responseStatusCode Int?        @map("response_status_code")
+  failureCode        String?     @map("failure_code") @db.VarChar(80)
+  createdAt          DateTime    @default(now()) @map("created_at") @db.Timestamptz(3)
+  workspace          Workspace   @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  monitor            Monitor     @relation(fields: [monitorId, workspaceId], references: [id, workspaceId], onDelete: Cascade)
+
+  @@index([workspaceId, checkedAt])
+  @@index([monitorId, checkedAt])
+  @@index([workspaceId, status, checkedAt])
+  @@map("monitor_checks")
+}
+
+model Incident {
+  id          String           @id @default(uuid()) @db.Uuid
+  workspaceId String           @map("workspace_id") @db.Uuid
+  monitorId   String?          @map("monitor_id") @db.Uuid
+  title       String           @db.VarChar(200)
+  severity    IncidentSeverity
+  status      IncidentStatus   @default(OPEN)
+  openedAt    DateTime         @default(now()) @map("opened_at") @db.Timestamptz(3)
+  acknowledgedAt DateTime?     @map("acknowledged_at") @db.Timestamptz(3)
+  resolvedAt  DateTime?        @map("resolved_at") @db.Timestamptz(3)
+  createdAt   DateTime         @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt   DateTime         @updatedAt @map("updated_at") @db.Timestamptz(3)
+  workspace   Workspace        @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  monitor     Monitor?         @relation(fields: [monitorId, workspaceId], references: [id, workspaceId], onDelete: Restrict)
+  events      IncidentEvent[]
+  notifications Notification[]
+  aiAnalyses  AIIncidentAnalysis[]
+
+  @@unique([id, workspaceId])
+  // OPEN and ACKNOWLEDGED are active. RESOLVED incidents are excluded so a later outage can open a new incident.
+  @@unique([workspaceId, monitorId], where: raw("\"monitor_id\" IS NOT NULL AND \"status\" IN ('OPEN', 'ACKNOWLEDGED')"), map: "incidents_one_active_per_monitor_workspace")
+  @@index([workspaceId, status, openedAt])
+  @@index([workspaceId, severity, openedAt])
+  @@index([monitorId, openedAt])
+  @@map("incidents")
+}
+
+model IncidentEvent {
+  id          String            @id @default(uuid()) @db.Uuid
+  workspaceId String            @map("workspace_id") @db.Uuid
+  incidentId  String            @map("incident_id") @db.Uuid
+  type        IncidentEventType
+  message     String?           @db.VarChar(1000)
+  metadata    Json?
+  createdAt   DateTime          @default(now()) @map("created_at") @db.Timestamptz(3)
+  workspace   Workspace         @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  incident    Incident          @relation(fields: [incidentId, workspaceId], references: [id, workspaceId], onDelete: Cascade)
+
+  @@index([workspaceId, incidentId, createdAt])
+  @@map("incident_events")
+}
+
+model AlertChannel {
+  id            String           @id @default(uuid()) @db.Uuid
+  workspaceId   String           @map("workspace_id") @db.Uuid
+  name          String           @db.VarChar(120)
+  type          AlertChannelType
+  configuration Json
+  secretRef     String?          @map("secret_ref") @db.VarChar(512)
+  enabled       Boolean          @default(true)
+  createdAt     DateTime         @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt     DateTime         @updatedAt @map("updated_at") @db.Timestamptz(3)
+  workspace     Workspace        @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  notifications Notification[]
+
+  @@unique([id, workspaceId])
+  @@unique([workspaceId, name])
+  @@index([workspaceId, enabled, type])
+  @@map("alert_channels")
+}
+
+model Notification {
+  id             String             @id @default(uuid()) @db.Uuid
+  workspaceId    String             @map("workspace_id") @db.Uuid
+  incidentId     String             @map("incident_id") @db.Uuid
+  alertChannelId String             @map("alert_channel_id") @db.Uuid
+  status         NotificationStatus @default(QUEUED)
+  eventType      NotificationEventType @map("event_type")
+  idempotencyKey String?            @map("idempotency_key") @db.VarChar(160)
+  attemptCount   Int                @default(0) @map("attempt_count")
+  sentAt         DateTime?          @map("sent_at") @db.Timestamptz(3)
+  failureCode    String?            @map("failure_code") @db.VarChar(80)
+  createdAt      DateTime           @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt      DateTime           @updatedAt @map("updated_at") @db.Timestamptz(3)
+  workspace      Workspace          @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  incident       Incident           @relation(fields: [incidentId, workspaceId], references: [id, workspaceId], onDelete: Restrict)
+  alertChannel   AlertChannel       @relation(fields: [alertChannelId, workspaceId], references: [id, workspaceId], onDelete: Restrict)
+
+  @@unique([workspaceId, idempotencyKey])
+  @@index([workspaceId, status, createdAt])
+  @@index([incidentId, createdAt])
+  @@index([alertChannelId, status])
+  @@map("notifications")
+}
+
+model AIIncidentAnalysis {
+  id            String           @id @default(uuid()) @db.Uuid
+  workspaceId   String           @map("workspace_id") @db.Uuid
+  incidentId    String           @map("incident_id") @db.Uuid
+  status        AIAnalysisStatus @default(QUEUED)
+  provider      String?          @db.VarChar(80)
+  model         String?          @db.VarChar(120)
+  summary       String?          @db.Text
+  evidence      Json?
+  hypotheses    Json?
+  recommendations Json?
+  failureCode   String?          @map("failure_code") @db.VarChar(80)
+  completedAt   DateTime?        @map("completed_at") @db.Timestamptz(3)
+  createdAt     DateTime         @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt     DateTime         @updatedAt @map("updated_at") @db.Timestamptz(3)
+  workspace     Workspace        @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  incident      Incident         @relation(fields: [incidentId, workspaceId], references: [id, workspaceId], onDelete: Cascade)
+
+  @@index([workspaceId, status, createdAt])
+  @@index([incidentId, createdAt])
+  @@map("ai_incident_analyses")
+}
+
+model Session {
+  id          String    @id @default(uuid()) @db.Uuid
+  userId      String    @map("user_id") @db.Uuid
+  tokenHash   String    @unique @map("token_hash") @db.VarChar(128)
+  expiresAt   DateTime  @map("expires_at") @db.Timestamptz(3)
+  createdAt   DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+  lastSeenAt  DateTime  @default(now()) @map("last_seen_at") @db.Timestamptz(3)
+  revokedAt   DateTime? @map("revoked_at") @db.Timestamptz(3)
+  user        User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@index([expiresAt])
+  @@index([revokedAt])
+  @@map("sessions")
+}

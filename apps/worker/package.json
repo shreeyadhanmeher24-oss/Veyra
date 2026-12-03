@@ -1,0 +1,25 @@
+{
+  "name": "@veyra/worker",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=24.20.0"
+  },
+  "scripts": {
+    "dev": "node --watch src/index.js",
+    "start": "node src/index.js",
+    "test": "node --test",
+    "check": "node --check src/index.js && node --check src/config/env.js && node --check src/config/logger.js && node --check src/redis/connection.js && node --check src/db/prisma.js && node --check src/scheduling/monitorScheduleReconciler.js && node --check src/monitoring/ipAddress.js && node --check src/monitoring/httpMonitorChecker.js && node --check src/monitoring/monitorCheckProcessor.js && node --check src/notifications/notificationDispatcher.js && node --check src/notifications/notificationDeliveryProcessor.js && node --check src/notifications/incidentEmail.js && node --check src/notifications/resendEmailProvider.js && node --check src/runtime.js"
+  },
+  "dependencies": {
+    "@prisma/adapter-pg": "7.10.1",
+    "@prisma/client": "7.10.1",
+    "bullmq": "^5.0.0",
+    "dotenv": "^17.2.3",
+    "ioredis": "^5.0.0",
+    "pg": "8.16.3",
+    "pino": "^10.4.0",
+    "zod": "^4.6.7"
+  }
+}
